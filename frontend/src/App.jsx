@@ -1,7 +1,36 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import "./App.css";
 function App() {
   const [mode, setMode] = useState("signin");
+  const [username, setUsername] = useState("");
+  const [availability, setAvailability] = useState(null);
+  useEffect(() => {
+    if (mode !== "signup" || !username.trim()) {
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch(
+          `/api/username/availability?username=${encodeURIComponent(username)}`,
+          { signal: controller.signal }
+        );
+        if (!response.ok) {
+          throw new Error("Unable to check username");
+        }
+        const data = await response.json();
+        setAvailability(data);
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          setAvailability({ available: false, message: "Unable to check username" });
+        }
+      }
+    }, 400);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [username, mode]);
   return (
     <div className="auth-container">
       <div className="orange-panel"></div>
@@ -24,7 +53,18 @@ function App() {
               </>
             )}
             <label>Username</label>
-            <input type="text" name="username" placeholder="Enter your username" />
+            <input type="text" name="username" placeholder="Enter your username"
+              value={username}
+              onChange={(event) => {
+                setUsername(event.target.value);
+                setAvailability(null);
+              }}
+            />
+            {mode === "signup" && availability && (
+              <p style={{ color: availability.available ? "green" : "red" }}>
+                {availability.message}
+              </p>
+            )}
             <label>Password</label>
             <input type="password" name="password" placeholder="Enter your password" />
             <button type="submit" className="submit-button">
@@ -34,7 +74,11 @@ function App() {
           <p className="switch-text">
             {mode === "signin" ? "Don't have an account?" : "Already have an account?"}
             <button type="button" className="switch-button"
-              onClick={() => setMode(mode === "signin" ? "signup" : "signin")}>
+              onClick={() => {
+                setUsername("");
+                setAvailability(null);
+                setMode(mode === "signin" ? "signup" : "signin");
+              }}>
               {mode === "signin" ? "Create Account" : "Sign In"}
             </button>
           </p>
