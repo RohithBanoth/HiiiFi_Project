@@ -4,6 +4,8 @@ function App() {
   const [mode, setMode] = useState("signin");
   const [username, setUsername] = useState("");
   const [availability, setAvailability] = useState(null);
+  const [signupResult, setSignupResult] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
   useEffect(() => {
     if (mode !== "signup" || !username.trim()) {
       return;
@@ -31,6 +33,38 @@ function App() {
       controller.abort();
     };
   }, [username, mode]);
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (mode !== "signup" || submitting) return;
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const payload = Object.fromEntries(formData);
+    setSignupResult(null);
+    setSubmitting(true);
+    try {
+      const response = await fetch("/api/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await response.json();
+      if (response.ok) {
+        setSignupResult({ success: true, message: data.message });
+        form.reset();
+        setUsername("");
+        setAvailability(null);
+      } else {
+        const message = Array.isArray(data.detail)
+          ? data.detail.map(item => item.msg).join(", ")
+          : data.detail || "Account creation failed";
+        setSignupResult({ success: false, message });
+      }
+    } catch (error) {
+      setSignupResult({ success: false, message: "Unable to connect to backend" });
+    } finally {
+      setSubmitting(false);
+    }
+  }
   return (
     <div className="auth-container">
       <div className="orange-panel"></div>
@@ -41,7 +75,7 @@ function App() {
           <p className="subtitle">
             {mode === "signin" ? "Welcome back to HiiiFi." : "Create your HiiiFi account."}
           </p>
-          <form key={mode} onSubmit={(event) => event.preventDefault()}>
+          <form key={mode} onSubmit={handleSubmit}>
             {mode === "signup" && (
               <>
                 <label>Name</label>
@@ -67,16 +101,22 @@ function App() {
             )}
             <label>Password</label>
             <input type="password" name="password" placeholder="Enter your password" />
-            <button type="submit" className="submit-button">
+            <button type="submit" className="submit-button" disabled={submitting}>
               {mode === "signin" ? "Sign In" : "Create Account"}
             </button>
+            {signupResult && (
+              <p style={{ color: signupResult.success ? "green" : "red" }}>
+                {signupResult.message}
+              </p>
+            )}
           </form>
           <p className="switch-text">
             {mode === "signin" ? "Don't have an account?" : "Already have an account?"}
-            <button type="button" className="switch-button"
+            <button type="button" className="switch-button" disabled={submitting}
               onClick={() => {
                 setUsername("");
                 setAvailability(null);
+                setSignupResult(null);
                 setMode(mode === "signin" ? "signup" : "signin");
               }}>
               {mode === "signin" ? "Create Account" : "Sign In"}
