@@ -35,14 +35,15 @@ function App() {
   }, [username, mode]);
   async function handleSubmit(event) {
     event.preventDefault();
-    if (mode !== "signup" || submitting) return;
+    if (submitting) return;
     const form = event.currentTarget;
     const formData = new FormData(form);
     const payload = Object.fromEntries(formData);
+    const endpoint = mode === "signup" ? "/api/signup" : "/api/signin";
     setSignupResult(null);
     setSubmitting(true);
     try {
-      const response = await fetch("/api/signup", {
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -56,7 +57,7 @@ function App() {
       } else {
         const message = Array.isArray(data.detail)
           ? data.detail.map(item => item.msg).join(", ")
-          : data.detail || "Account creation failed";
+          : data.detail || "Request failed";
         setSignupResult({ success: false, message });
       }
     } catch (error) {

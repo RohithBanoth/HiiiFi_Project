@@ -3,8 +3,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from database import Base, engine, get_db
 from models import User
-from schemas import SignupRequest
-from security import hash_password
+from schemas import SignupRequest, SigninRequest
+from security import hash_password, verify_password
 Base.metadata.create_all(bind=engine)
 app = FastAPI()
 @app.get("/health")
@@ -31,7 +31,15 @@ def signup(data: SignupRequest, db: Session = Depends(get_db)):
     try:
         db.add(new_user)
         db.commit()
-    except IntegrityError as error:
+    except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="Username already exists")
     return {"message": "Account created successfully"}
+@app.post("/api/signin")
+def signin(data: SigninRequest, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.username == data.username).first()
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    if not verify_password(data.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid password")
+    return {"message": "Sign In successful"}
