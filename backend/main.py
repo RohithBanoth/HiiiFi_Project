@@ -1,10 +1,12 @@
-from fastapi import FastAPI, Depends, HTTPException
+from datetime import datetime, timedelta, timezone
+from fastapi import FastAPI, Depends, HTTPException, Response, Request
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from database import Base, engine, get_db
-from models import User
+from models import User, UserSession
 from schemas import SignupRequest, SigninRequest
-from security import hash_password, verify_password
+from security import hash_password, verify_password, generate_token, hash_token
+IST = timezone(timedelta(hours=5, minutes=30))
 Base.metadata.create_all(bind=engine)
 app = FastAPI()
 @app.get("/health")
@@ -36,10 +38,47 @@ def signup(data: SignupRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=409, detail="Username already exists")
     return {"message": "Account created successfully"}
 @app.post("/api/signin")
-def signin(data: SigninRequest, db: Session = Depends(get_db)):
+def signin(data: SigninRequest, response: Response, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.username == data.username).first()
     if not user:
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+        raise HTTPException(status_code=401, detail="Invalid username")
     if not verify_password(data.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid password")
+    token = generate_token()
+    new_session = UserSession(
+        user_id=user.id,
+        token_hash=hash_token(token),
+        expires_at=datetime.now(IST) + timedelta(hours=24)
+    )
+    db.add(new_session)
+    db.commit()
+    response.set_cookie(
+        key="chat_session",
+        value=token,
+        httponly=True,
+        secure=False,
+        samesite="lax",
+        max_age=86400,
+        path="/"
+    )
     return {"message": "Sign In successful"}
+@app.get("/api/me")
+def me(request: Request, db: Session = Depends(get_db)):
+    token = request.cookies.get("chat_session")
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    session = db.query(UserSession).filter(UserSession.token_hash == hash_token(token)).first()
+    if not session:
+        raise HTTPException(status_code=401, detail="Invalid session")
+    if session.expires_at <= datetime.now(IST):
+        raise HTTPException(status_code=401, detail="Session expired")
+    user = db.query(User).filter(User.id == session.user_id).first()
+    if not user:
+        raise HTTPException(status_code=401, detail="User not found")
+    return {
+        "id": user.id,
+        "name": user.name,
+        "username": user.username,
+        "city": user.city,
+        "country": user.country
+    }

@@ -1,11 +1,46 @@
 import { useState, useEffect } from "react";
 import "./App.css";
+
+async function getCurrentUser(signal) {
+  const response = await fetch("/api/me", {
+    signal,
+    cache: "no-store"
+  });
+  if (response.status === 401) return null;
+  if (!response.ok) throw new Error("Unable to verify session");
+  return await response.json();
+}
+
 function App() {
   const [mode, setMode] = useState("signin");
   const [username, setUsername] = useState("");
   const [availability, setAvailability] = useState(null);
   const [signupResult, setSignupResult] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function checkSession() {
+      try {
+        const user = await getCurrentUser(controller.signal);
+        setCurrentUser(user);
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          setAuthError("Unable to verify session");
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setAuthLoading(false);
+        }
+      }
+    }
+    checkSession();
+    return () => controller.abort();
+  }, []);
+
   useEffect(() => {
     if (mode !== "signup" || !username.trim()) {
       return;
@@ -24,7 +59,10 @@ function App() {
         setAvailability(data);
       } catch (error) {
         if (error.name !== "AbortError") {
-          setAvailability({ available: false, message: "Unable to check username" });
+          setAvailability({
+            available: false,
+            message: "Unable to check username"
+          });
         }
       }
     }, 400);
@@ -33,6 +71,7 @@ function App() {
       controller.abort();
     };
   }, [username, mode]);
+
   async function handleSubmit(event) {
     event.preventDefault();
     if (submitting) return;
@@ -50,6 +89,17 @@ function App() {
       });
       const data = await response.json();
       if (response.ok) {
+        if (mode === "signin") {
+          const user = await getCurrentUser();
+          if (!user) {
+            setSignupResult({
+              success: false,
+              message: "Unable to establish session"
+            });
+            return;
+          }
+          setCurrentUser(user);
+        }
         setSignupResult({ success: true, message: data.message });
         form.reset();
         setUsername("");
@@ -61,11 +111,42 @@ function App() {
         setSignupResult({ success: false, message });
       }
     } catch (error) {
-      setSignupResult({ success: false, message: "Unable to connect to backend" });
+      setSignupResult({
+        success: false,
+        message: "Unable to complete request"
+      });
     } finally {
       setSubmitting(false);
     }
   }
+
+  if (authLoading) {
+    return <h2>Loading HiiiFi...</h2>;
+  }
+
+  if (authError) {
+    return (
+      <div>
+        <h2>{authError}</h2>
+        <button onClick={() => window.location.reload()}>
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  if (currentUser) {
+    return (
+      <div style={{ padding: "40px" }}>
+        <h1>HiiiFi Messenger</h1>
+        <h2>Welcome, {currentUser.name}</h2>
+        <p>Username: {currentUser.username}</p>
+        <p>City: {currentUser.city}</p>
+        <p>Country: {currentUser.country}</p>
+      </div>
+    );
+  }
+
   return (
     <div className="auth-container">
       <div className="orange-panel"></div>
@@ -74,7 +155,9 @@ function App() {
           <h1 className="logo">◉ HiiiFi</h1>
           <h2>{mode === "signin" ? "Sign In" : "Sign Up"}</h2>
           <p className="subtitle">
-            {mode === "signin" ? "Welcome back to HiiiFi." : "Create your HiiiFi account."}
+            {mode === "signin"
+              ? "Welcome back to HiiiFi."
+              : "Create your HiiiFi account."}
           </p>
           <form key={mode} onSubmit={handleSubmit}>
             {mode === "signup" && (
@@ -88,7 +171,10 @@ function App() {
               </>
             )}
             <label>Username</label>
-            <input type="text" name="username" placeholder="Enter your username"
+            <input
+              type="text"
+              name="username"
+              placeholder="Enter your username"
               value={username}
               onChange={(event) => {
                 setUsername(event.target.value);
@@ -112,14 +198,20 @@ function App() {
             )}
           </form>
           <p className="switch-text">
-            {mode === "signin" ? "Don't have an account?" : "Already have an account?"}
-            <button type="button" className="switch-button" disabled={submitting}
+            {mode === "signin"
+              ? "Don't have an account?"
+              : "Already have an account?"}
+            <button
+              type="button"
+              className="switch-button"
+              disabled={submitting}
               onClick={() => {
                 setUsername("");
                 setAvailability(null);
                 setSignupResult(null);
                 setMode(mode === "signin" ? "signup" : "signin");
-              }}>
+              }}
+            >
               {mode === "signin" ? "Create Account" : "Sign In"}
             </button>
           </p>
