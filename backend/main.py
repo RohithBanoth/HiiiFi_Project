@@ -82,3 +82,13 @@ def me(request: Request, db: Session = Depends(get_db)):
         "city": user.city,
         "country": user.country
     }
+@app.post("/api/logout")
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    token = request.cookies.get("chat_session")
+    if token:
+        session = db.query(UserSession).filter(UserSession.token_hash == hash_token(token)).first()
+        if session:
+            db.delete(session)
+            db.commit()
+    response.delete_cookie(key="chat_session", path="/")
+    return {"message": "Logout successful"}

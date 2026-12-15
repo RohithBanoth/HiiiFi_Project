@@ -20,7 +20,7 @@ function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
-
+  const [logoutError, setLogoutError] = useState(null);
   useEffect(() => {
     const controller = new AbortController();
     async function checkSession() {
@@ -119,7 +119,27 @@ function App() {
       setSubmitting(false);
     }
   }
-
+  async function handleLogout() {
+  setLogoutError(null);
+  setSubmitting(true);
+  try {
+    const response = await fetch("/api/logout", {
+      method: "POST"
+    });
+    if (!response.ok) {
+      throw new Error("Logout failed");
+    }
+    setCurrentUser(null);
+    setSignupResult(null);
+    setUsername("");
+    setAvailability(null);
+    setMode("signin");
+  } catch (error) {
+    setLogoutError("Unable to logout. Please try again.");
+  } finally {
+    setSubmitting(false);
+  }
+}
   if (authLoading) {
     return <h2>Loading HiiiFi...</h2>;
   }
@@ -136,16 +156,20 @@ function App() {
   }
 
   if (currentUser) {
-    return (
-      <div style={{ padding: "40px" }}>
-        <h1>HiiiFi Messenger</h1>
-        <h2>Welcome, {currentUser.name}</h2>
-        <p>Username: {currentUser.username}</p>
-        <p>City: {currentUser.city}</p>
-        <p>Country: {currentUser.country}</p>
-      </div>
-    );
-  }
+  return (
+    <div style={{ padding: "40px" }}>
+      <h1>HiiiFi Messenger</h1>
+      <h2>Welcome, {currentUser.name}</h2>
+      <p>Username: {currentUser.username}</p>
+      <p>City: {currentUser.city}</p>
+      <p>Country: {currentUser.country}</p>
+      <button className="logout-button" onClick={handleLogout} disabled={submitting}>
+        Logout
+      </button>
+      {logoutError && <p style={{ color: "red" }}>{logoutError}</p>}
+    </div>
+  );
+}
 
   return (
     <div className="auth-container">
