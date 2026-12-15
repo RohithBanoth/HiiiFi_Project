@@ -92,3 +92,20 @@ input:focus {
     display: none;
   }
 }
+.logout-button {
+  background-color: #ff7a00;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 12px 28px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.logout-button:hover {
+  background-color: #e66d00;
+}
+.logout-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
