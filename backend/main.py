@@ -48,7 +48,7 @@ def signin(data: SigninRequest, response: Response, db: Session = Depends(get_db
     new_session = UserSession(
         user_id=user.id,
         token_hash=hash_token(token),
-        expires_at=datetime.now(IST) + timedelta(hours=24)
+        expires_at=datetime.now(IST) + timedelta(hours=2)
     )
     db.add(new_session)
     db.commit()
@@ -58,7 +58,7 @@ def signin(data: SigninRequest, response: Response, db: Session = Depends(get_db
         httponly=True,
         secure=False,
         samesite="lax",
-        max_age=86400,
+        max_age=7200,
         path="/"
     )
     return {"message": "Sign In successful"}
