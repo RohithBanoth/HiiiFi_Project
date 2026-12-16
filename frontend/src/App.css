@@ -109,3 +109,146 @@ input:focus {
   opacity: 0.6;
   cursor: not-allowed;
 }
+.messenger-dashboard {
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+}
+.messenger-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #ff7a00;
+  color: white;
+  padding: 18px 28px;
+  gap: 15px;
+}
+.messenger-header h1 {
+  font-size: 25px;
+  margin: 0;
+  color: white;
+}
+.header-profile {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font-weight: 600;
+}
+.messenger-header .logout-button {
+  background: white;
+  color: #d66000;
+}
+.messenger-header .logout-button:hover {
+  background: #fff0e0;
+}
+.messenger-body {
+  display: flex;
+  flex: 1;
+}
+.messenger-sidebar {
+  width: 320px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: 20px;
+  background: #fff7ef;
+  border-right: 1px solid #e5e5e5;
+}
+.user-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 13px;
+  border: 1px solid #dddddd;
+  border-radius: 8px;
+  font-size: 15px;
+  outline: none;
+}
+.user-search:focus {
+  border-color: #ff7a00;
+}
+.messenger-sidebar h3 {
+  margin: 25px 0 15px;
+  color: #333333;
+}
+.empty-conversations {
+  padding: 25px 10px;
+  color: #888888;
+  text-align: center;
+  border-top: 1px solid #dddddd;
+}
+.chat-area {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.chat-welcome {
+  text-align: center;
+}
+.chat-logo {
+  font-size: 80px;
+  color: #ff7a00;
+}
+.chat-welcome h2 {
+  color: #ff7a00;
+  font-size: 30px;
+}
+.chat-welcome p {
+  color: #777777;
+}
+.logout-error {
+  color: red;
+  text-align: center;
+}
+@media (max-width: 600px) {
+  .messenger-header {
+    padding: 12px;
+    flex-wrap: wrap;
+  }
+  .messenger-header h1 {
+    font-size: 20px;
+  }
+  .messenger-body {
+    flex-direction: column;
+  }
+  .messenger-sidebar {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid #dddddd;
+  }
+}
+.search-results {
+  margin-top: 12px;
+}
+.search-user {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  background: white;
+  border: 1px solid #eeeeee;
+  border-radius: 8px;
+  margin-bottom: 8px;
+}
+.search-user strong {
+  color: #333333;
+}
+.search-user p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #777777;
+}
+.user-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #ff7a00;
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+}

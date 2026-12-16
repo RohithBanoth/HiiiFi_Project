@@ -21,6 +21,9 @@ function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
   const [logoutError, setLogoutError] = useState(null);
+  const [searchUsername,setSearchUsername]=useState("");
+  const [searchResults,setSearchResults]=useState([]);
+  const [searchError,setSearchError]=useState(null);
   useEffect(() => {
     const controller = new AbortController();
     async function checkSession() {
@@ -71,7 +74,42 @@ function App() {
       controller.abort();
     };
   }, [username, mode]);
-
+  useEffect(()=>{
+  if(!currentUser || !searchUsername.trim()){
+    setSearchResults([]);
+    setSearchError(null);
+    return;
+  }
+  const controller=new AbortController();
+  const timer=setTimeout(async()=>{
+    try{
+      const response=await fetch(
+        `/api/users/search?username=${encodeURIComponent(searchUsername.trim())}`,
+        {signal:controller.signal}
+      );
+      if(response.status===401){
+        setCurrentUser(null);
+        setSearchUsername("");
+        return;
+      }
+      if(!response.ok){
+        throw new Error("Search failed");
+      }
+      const data=await response.json();
+      setSearchResults(data);
+      setSearchError(null);
+    }catch(error){
+      if(error.name!=="AbortError"){
+        setSearchResults([]);
+        setSearchError("Unable to search users");
+      }
+    }
+  },400);
+  return ()=>{
+    clearTimeout(timer);
+    controller.abort();
+  };
+  },[searchUsername,currentUser]);
   async function handleSubmit(event) {
     event.preventDefault();
     if (submitting) return;
@@ -122,6 +160,9 @@ function App() {
   async function handleLogout() {
   setLogoutError(null);
   setSubmitting(true);
+  setSearchUsername("");
+  setSearchResults([]);
+  setSearchError(null);
   try {
     const response = await fetch("/api/logout", {
       method: "POST"
@@ -157,16 +198,57 @@ function App() {
 
   if (currentUser) {
   return (
-    <div style={{ padding: "40px" }}>
-      <h1>HiiiFi Messenger</h1>
-      <h2>Welcome, {currentUser.name}</h2>
-      <p>Username: {currentUser.username}</p>
-      <p>City: {currentUser.city}</p>
-      <p>Country: {currentUser.country}</p>
-      <button className="logout-button" onClick={handleLogout} disabled={submitting}>
-        Logout
-      </button>
-      {logoutError && <p style={{ color: "red" }}>{logoutError}</p>}
+    <div className="messenger-dashboard">
+      <header className="messenger-header">
+        <h1>◉ HiiiFi Messenger</h1>
+        <div className="header-profile">
+          <span>{currentUser.name}</span>
+          <button className="logout-button" onClick={handleLogout} disabled={submitting}>
+            Logout
+          </button>
+        </div>
+      </header>
+      {logoutError && <p className="logout-error">{logoutError}</p>}
+      <div className="messenger-body">
+        <aside className="messenger-sidebar">
+          <input
+            className="user-search"
+            type="text"
+            placeholder="Search by username"
+            value={searchUsername}
+            onChange={(event)=>{
+              setSearchUsername(event.target.value);
+              setSearchResults([]);
+              setSearchError(null);
+            }}
+          />
+          {searchError && <p style={{color:"red"}}>{searchError}</p>}
+          <div className="search-results">
+            {searchResults.map(result=>(
+              <div className="search-user" key={result.id}>
+                <div className="user-avatar">
+                  {result.name.charAt(0).toUpperCase()}
+                </div>
+                <div>
+                  <strong>{result.name}</strong>
+                  <p>@{result.username}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+          <h3>Conversations</h3>
+          <div className="empty-conversations">
+            No conversations yet
+          </div>
+        </aside>
+        <main className="chat-area">
+          <div className="chat-welcome">
+            <div className="chat-logo">◉</div>
+            <h2>Welcome to HiiiFi</h2>
+            <p>Search for a user to start a conversation.</p>
+          </div>
+        </main>
+      </div>
     </div>
   );
 }
