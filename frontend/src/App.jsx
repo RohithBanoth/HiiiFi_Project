@@ -24,7 +24,12 @@ function App() {
   const [searchUsername,setSearchUsername]=useState("");
   const [searchResults,setSearchResults]=useState([]);
   const [searchError,setSearchError]=useState(null);
-  useEffect(() => {
+  const [conversations,setConversations]=useState([]);
+  const [selectedConversation,setSelectedConversation]=useState(null);
+  const [conversationError,setConversationError]=useState(null);
+  const [conversationLoading,setConversationLoading]=useState(false);
+  const [creatingConversation,setCreatingConversation]=useState(false);
+    useEffect(() => {
     const controller = new AbortController();
     async function checkSession() {
       try {
@@ -110,6 +115,49 @@ function App() {
     controller.abort();
   };
   },[searchUsername,currentUser]);
+  useEffect(()=>{
+  if(!currentUser){
+    setConversations([]);
+    setSelectedConversation(null);
+    setConversationError(null);
+    setConversationLoading(false);
+    return;
+  }
+  const controller=new AbortController();
+  async function loadConversations(){
+    setConversationLoading(true);
+    setConversationError(null);
+    try{
+      const response=await fetch("/api/conversations",{
+        signal:controller.signal,
+        cache:"no-store"
+      });
+      if(controller.signal.aborted)return;
+      if(response.status===401){
+        setCurrentUser(null);
+        setMode("signin");
+        return;
+      }
+      if(!response.ok){
+        throw new Error("Unable to retrieve conversations");
+      }
+      const data=await response.json();
+      if(!controller.signal.aborted){
+        setConversations(data);
+      }
+    }catch(error){
+      if(!controller.signal.aborted){
+        setConversationError("Unable to retrieve conversations");
+      }
+    }finally{
+      if(!controller.signal.aborted){
+        setConversationLoading(false);
+      }
+    }
+  }
+  loadConversations();
+  return ()=>controller.abort();
+  },[currentUser]);
   async function handleSubmit(event) {
     event.preventDefault();
     if (submitting) return;
@@ -160,9 +208,6 @@ function App() {
   async function handleLogout() {
   setLogoutError(null);
   setSubmitting(true);
-  setSearchUsername("");
-  setSearchResults([]);
-  setSearchError(null);
   try {
     const response = await fetch("/api/logout", {
       method: "POST"
@@ -171,6 +216,9 @@ function App() {
       throw new Error("Logout failed");
     }
     setCurrentUser(null);
+    setSearchUsername("");
+    setSearchResults([]);
+    setSearchError(null);
     setSignupResult(null);
     setUsername("");
     setAvailability(null);
@@ -179,6 +227,41 @@ function App() {
     setLogoutError("Unable to logout. Please try again.");
   } finally {
     setSubmitting(false);
+  }
+}
+async function handleCreateConversation(otherUserId){
+  if(creatingConversation || conversationLoading)return;
+  setCreatingConversation(true);
+  setConversationError(null);
+  try{
+    const response=await fetch("/api/conversations",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
+        other_user_id:otherUserId
+      })
+    });
+    if(response.status===401){
+      setCurrentUser(null);
+      setMode("signin");
+      return;
+    }
+    if(!response.ok){
+      throw new Error("Unable to create conversation");
+    }
+    const data=await response.json();
+    setConversations(previous=>
+      previous.some(item=>item.id===data.id)
+        ?previous
+        :[data,...previous]
+    );
+    setSelectedConversation(data);
+    setSearchUsername("");
+    setSearchResults([]);
+  }catch(error){
+    setConversationError("Unable to create conversation");
+  }finally{
+    setCreatingConversation(false);
   }
 }
   if (authLoading) {
@@ -197,62 +280,96 @@ function App() {
   }
 
   if (currentUser) {
-  return (
-    <div className="messenger-dashboard">
-      <header className="messenger-header">
-        <h1>◉ HiiiFi Messenger</h1>
-        <div className="header-profile">
-          <span>{currentUser.name}</span>
-          <button className="logout-button" onClick={handleLogout} disabled={submitting}>
-            Logout
-          </button>
-        </div>
-      </header>
-      {logoutError && <p className="logout-error">{logoutError}</p>}
-      <div className="messenger-body">
-        <aside className="messenger-sidebar">
-          <input
-            className="user-search"
-            type="text"
-            placeholder="Search by username"
-            value={searchUsername}
-            onChange={(event)=>{
-              setSearchUsername(event.target.value);
-              setSearchResults([]);
-              setSearchError(null);
-            }}
-          />
-          {searchError && <p style={{color:"red"}}>{searchError}</p>}
-          <div className="search-results">
-            {searchResults.map(result=>(
-              <div className="search-user" key={result.id}>
-                <div className="user-avatar">
-                  {result.name.charAt(0).toUpperCase()}
-                </div>
+    return (
+      <div className="messenger-dashboard">
+        <header className="messenger-header">
+          <h1>◉ HiiiFi Messenger</h1>
+          <div className="header-profile">
+            <span>{currentUser.name}</span>
+            <button className="logout-button" onClick={handleLogout} disabled={submitting || creatingConversation}>
+              Logout
+            </button>
+          </div>
+        </header>
+        {logoutError && <p className="logout-error">{logoutError}</p>}
+        <div className="messenger-body">
+          <aside className="messenger-sidebar">
+            <input
+              className="user-search"
+              type="text"
+              placeholder="Search by username"
+              value={searchUsername}
+              disabled={submitting}
+              onChange={(event)=>{
+                setSearchUsername(event.target.value);
+                setSearchResults([]);
+                setSearchError(null);
+              }}
+            />
+            {searchError && <p style={{color:"red"}}>{searchError}</p>}
+            <div className="search-results">
+              {searchResults.map(result=>(
+                <button
+                  type="button"
+                  className="search-user"
+                  key={result.id}
+                  disabled={creatingConversation || conversationLoading || submitting}
+                  onClick={()=>handleCreateConversation(result.id)}
+                >
+                  <div className="user-avatar">{result.name.charAt(0).toUpperCase()}</div>
+                  <div>
+                    <strong>{result.name}</strong>
+                    <p>@{result.username}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+            <h3>Conversations</h3>
+            {conversationError && <p style={{color:"red"}}>{conversationError}</p>}
+            {conversationLoading && <p>Loading conversations...</p>}
+            {!conversationLoading && !conversationError && conversations.length===0 && (
+              <div className="empty-conversations">No conversations yet</div>
+            )}
+            {conversations.map(conversation=>(
+              <button
+                type="button"
+                key={conversation.id}
+                disabled={creatingConversation || submitting}
+                className={`search-user ${selectedConversation?.id===conversation.id?"active-conversation":""}`}
+                onClick={()=>setSelectedConversation(conversation)}
+              >
+                <div className="user-avatar">{conversation.other_user.name.charAt(0).toUpperCase()}</div>
                 <div>
-                  <strong>{result.name}</strong>
-                  <p>@{result.username}</p>
+                  <strong>{conversation.other_user.name}</strong>
+                  <p>@{conversation.other_user.username}</p>
                 </div>
-              </div>
+              </button>
             ))}
-          </div>
-          <h3>Conversations</h3>
-          <div className="empty-conversations">
-            No conversations yet
-          </div>
-        </aside>
-        <main className="chat-area">
-          <div className="chat-welcome">
-            <div className="chat-logo">◉</div>
-            <h2>Welcome to HiiiFi</h2>
-            <p>Search for a user to start a conversation.</p>
-          </div>
-        </main>
+          </aside>
+          <main className="chat-area">
+            {selectedConversation?(
+              <div className="conversation-window">
+                <div className="conversation-header">
+                  <div className="user-avatar">{selectedConversation.other_user.name.charAt(0).toUpperCase()}</div>
+                  <div>
+                    <h3>{selectedConversation.other_user.name}</h3>
+                    <p>@{selectedConversation.other_user.username}</p>
+                  </div>
+                </div>
+                <div className="empty-messages">No messages yet</div>
+              </div>
+            ):(
+              <div className="chat-welcome">
+                <div className="chat-logo">◉</div>
+                <h2>Welcome to HiiiFi</h2>
+                <p>Search for a user to start a conversation.</p>
+              </div>
+            )}
+          </main>
+        </div>
       </div>
-    </div>
-  );
-}
-
+    );
+  }
   return (
     <div className="auth-container">
       <div className="orange-panel"></div>

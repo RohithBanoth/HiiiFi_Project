@@ -3,9 +3,10 @@ from fastapi import FastAPI, Depends, HTTPException, Response, Request
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from database import Base, engine, get_db
-from models import User, UserSession
-from schemas import SignupRequest, SigninRequest
+from models import User,UserSession,Conversation
+from schemas import SignupRequest, SigninRequest,ConversationCreate
 from security import hash_password, verify_password, generate_token, hash_token
+from sqlalchemy import or_,case
 IST = timezone(timedelta(hours=5, minutes=30))
 Base.metadata.create_all(bind=engine)
 app = FastAPI()
@@ -108,3 +109,65 @@ def search_users(username: str, user: User = Depends(get_current_user), db: Sess
         }
         for result in users
     ]
+@app.get("/api/conversations")
+def get_conversations(user:User=Depends(get_current_user),db:Session=Depends(get_db)):
+    other_user_id=case(
+        (Conversation.user1_id==user.id,Conversation.user2_id),
+        else_=Conversation.user1_id
+    )
+    conversations=db.query(Conversation,User).join(
+        User,User.id==other_user_id
+    ).filter(
+        or_(
+            Conversation.user1_id==user.id,
+            Conversation.user2_id==user.id
+        )
+    ).order_by(Conversation.created_at.desc()).all()
+    return [
+        {
+            "id":conversation.id,
+            "other_user":{
+                "id":other_user.id,
+                "name":other_user.name,
+                "username":other_user.username
+            }
+        }
+        for conversation,other_user in conversations
+    ]
+@app.post("/api/conversations")
+def create_conversation(data:ConversationCreate,user:User=Depends(get_current_user),db:Session=Depends(get_db)):
+    if user.id==data.other_user_id:
+        raise HTTPException(status_code=400,detail="Cannot create conversation with yourself")
+    other_user=db.query(User).filter(User.id==data.other_user_id).first()
+    if not other_user:
+        raise HTTPException(status_code=404,detail="User not found")
+    user1_id=min(user.id,other_user.id)
+    user2_id=max(user.id,other_user.id)
+    query=db.query(Conversation).filter(
+        Conversation.user1_id==user1_id,
+        Conversation.user2_id==user2_id
+    )
+    conversation=query.first()
+    if not conversation:
+        conversation=Conversation(
+            user1_id=user1_id,
+            user2_id=user2_id,
+            created_at=datetime.now(IST)
+        )
+        try:
+            db.add(conversation)
+            db.commit()
+            db.refresh(conversation)
+        except IntegrityError:
+            db.rollback()
+            conversation=query.first()
+            if not conversation:
+                raise
+    return {
+        "id":conversation.id,
+        "other_user":{
+            "id":other_user.id,
+            "name":other_user.name,
+            "username":other_user.username
+        }
+    }
