@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, ForeignKey, DateTime
+from sqlalchemy import Column,Integer,String,ForeignKey,DateTime,UniqueConstraint,CheckConstraint
 from database import Base
 class User(Base):
     __tablename__ = "users"
@@ -14,3 +14,13 @@ class UserSession(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     token_hash = Column(String(64), unique=True, nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
+class Conversation(Base):
+    __tablename__="conversations"
+    id=Column(Integer,primary_key=True,autoincrement=True)
+    user1_id=Column(Integer,ForeignKey("users.id"),nullable=False)
+    user2_id=Column(Integer,ForeignKey("users.id"),nullable=False)
+    created_at=Column(DateTime(timezone=True),nullable=False)
+    __table_args__=(
+        UniqueConstraint("user1_id","user2_id",name="unique_conversation"),
+        CheckConstraint("user1_id < user2_id",name="valid_conversation")
+    )
