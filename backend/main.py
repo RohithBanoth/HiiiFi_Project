@@ -62,8 +62,7 @@ def signin(data: SigninRequest, response: Response, db: Session = Depends(get_db
         path="/"
     )
     return {"message": "Sign In successful"}
-@app.get("/api/me")
-def me(request: Request, db: Session = Depends(get_db)):
+def get_current_user(request: Request, db: Session = Depends(get_db)):
     token = request.cookies.get("chat_session")
     if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
@@ -75,6 +74,9 @@ def me(request: Request, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.id == session.user_id).first()
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
+    return user
+@app.get("/api/me")
+def me(user: User = Depends(get_current_user)):
     return {
         "id": user.id,
         "name": user.name,
@@ -92,3 +94,17 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
             db.commit()
     response.delete_cookie(key="chat_session", path="/")
     return {"message": "Logout successful"}
+@app.get("/api/users/search")
+def search_users(username: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    users = db.query(User).filter(
+        User.username.ilike(f"%{username}%"),
+        User.id != user.id
+    ).limit(20).all()
+    return [
+        {
+            "id": result.id,
+            "name": result.name,
+            "username": result.username
+        }
+        for result in users
+    ]
