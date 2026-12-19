@@ -1,4 +1,4 @@
-from sqlalchemy import Column,Integer,String,ForeignKey,DateTime,UniqueConstraint,CheckConstraint
+from sqlalchemy import Column,Integer,String,ForeignKey,DateTime,UniqueConstraint,CheckConstraint,Text,Index
 from database import Base
 class User(Base):
     __tablename__ = "users"
@@ -23,4 +23,14 @@ class Conversation(Base):
     __table_args__=(
         UniqueConstraint("user1_id","user2_id",name="unique_conversation"),
         CheckConstraint("user1_id < user2_id",name="valid_conversation")
+    )
+class Message(Base):
+    __tablename__="messages"
+    id=Column(Integer,primary_key=True,autoincrement=True)
+    conversation_id=Column(Integer,ForeignKey("conversations.id"),nullable=False)
+    sender_id=Column(Integer,ForeignKey("users.id"),nullable=False)
+    content=Column(Text,nullable=False)
+    created_at=Column(DateTime(timezone=True),nullable=False)
+    __table_args__=(
+        Index("idx_messages_conversation_id","conversation_id","id"),
     )

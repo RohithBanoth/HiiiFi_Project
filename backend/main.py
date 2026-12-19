@@ -1,12 +1,15 @@
-from datetime import datetime, timedelta, timezone
-from fastapi import FastAPI, Depends, HTTPException, Response, Request
+import json
+from datetime import datetime,timedelta,timezone
+from fastapi import FastAPI,Depends,HTTPException,Response,Request,WebSocket,WebSocketDisconnect,Query
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
-from database import Base, engine, get_db
-from models import User,UserSession,Conversation
-from schemas import SignupRequest, SigninRequest,ConversationCreate
-from security import hash_password, verify_password, generate_token, hash_token
 from sqlalchemy import or_,case
+from starlette.concurrency import run_in_threadpool
+from pydantic import ValidationError
+from database import Base,engine,get_db,SessionLocal
+from models import User,UserSession,Conversation,Message
+from schemas import SignupRequest,SigninRequest,ConversationCreate,MessageCreate
+from security import hash_password,verify_password,generate_token,hash_token
 IST = timezone(timedelta(hours=5, minutes=30))
 Base.metadata.create_all(bind=engine)
 app = FastAPI()
@@ -63,19 +66,25 @@ def signin(data: SigninRequest, response: Response, db: Session = Depends(get_db
         path="/"
     )
     return {"message": "Sign In successful"}
-def get_current_user(request: Request, db: Session = Depends(get_db)):
-    token = request.cookies.get("chat_session")
+def authenticate_token(token,db:Session):
     if not token:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    session = db.query(UserSession).filter(UserSession.token_hash == hash_token(token)).first()
+        raise HTTPException(status_code=401,detail="Not authenticated")
+    session=db.query(UserSession).filter(UserSession.token_hash==hash_token(token)).first()
     if not session:
-        raise HTTPException(status_code=401, detail="Invalid session")
-    if session.expires_at <= datetime.now(IST):
-        raise HTTPException(status_code=401, detail="Session expired")
-    user = db.query(User).filter(User.id == session.user_id).first()
+        raise HTTPException(status_code=401,detail="Invalid session")
+    if session.expires_at<=datetime.now(IST):
+        raise HTTPException(status_code=401,detail="Session expired")
+    user=db.query(User).filter(User.id==session.user_id).first()
     if not user:
-        raise HTTPException(status_code=401, detail="User not found")
+        raise HTTPException(status_code=401,detail="User not found")
     return user
+def get_current_user(request:Request,db:Session=Depends(get_db)):
+    token=request.cookies.get("chat_session")
+    return authenticate_token(token,db)
+def get_ws_user_id(token):
+    with SessionLocal() as db:
+        user=authenticate_token(token,db)
+        return user.id
 @app.get("/api/me")
 def me(user: User = Depends(get_current_user)):
     return {
@@ -171,3 +180,135 @@ def create_conversation(data:ConversationCreate,user:User=Depends(get_current_us
             "username":other_user.username
         }
     }
+active_connections={}
+ALLOWED_ORIGINS={
+    "http://localhost:5173",
+    "http://127.0.0.1:5173"
+}
+def get_user_conversation(conversation_id,user_id,db):
+    conversation=db.query(Conversation).filter(
+        Conversation.id==conversation_id,
+        or_(
+            Conversation.user1_id==user_id,
+            Conversation.user2_id==user_id
+        )
+    ).first()
+    if not conversation:
+        raise HTTPException(status_code=404,detail="Conversation not found")
+    return conversation
+def save_message(token,data:MessageCreate):
+    with SessionLocal() as db:
+        user=authenticate_token(token,db)
+        conversation=get_user_conversation(data.conversation_id,user.id,db)
+        participants=(conversation.user1_id,conversation.user2_id)
+        message=Message(
+            conversation_id=conversation.id,
+            sender_id=user.id,
+            content=data.content,
+            created_at=datetime.now(IST)
+        )
+        db.add(message)
+        db.commit()
+        db.refresh(message)
+        return {
+            "id":message.id,
+            "conversation_id":message.conversation_id,
+            "sender_id":message.sender_id,
+            "content":message.content,
+            "created_at":message.created_at.astimezone(IST).isoformat()
+        },participants
+def get_valid_session_hashes(token_hashes):
+    with SessionLocal() as db:
+        sessions=db.query(UserSession.token_hash).filter(
+            UserSession.token_hash.in_(token_hashes),
+            UserSession.expires_at>datetime.now(IST)
+        ).all()
+        return {session.token_hash for session in sessions}
+async def broadcast_message(participants,message):
+    recipients=[]
+    for connection,(user_id,token_hash) in active_connections.items():
+        if user_id in participants:
+            recipients.append((connection,token_hash))
+        if not recipients:
+            return
+        valid_hashes=await run_in_threadpool(
+        get_valid_session_hashes,
+        [token_hash for connection,token_hash in recipients]
+    )
+        for connection,token_hash in recipients:
+            if connection not in active_connections:
+                continue
+            try:
+                if token_hash not in valid_hashes:
+                    active_connections.pop(connection,None)
+                    await connection.close(code=1008)
+                    continue
+                await connection.send_json({
+                    "type":"message",
+                    "data":message
+                })
+            except (WebSocketDisconnect,RuntimeError,OSError):
+                active_connections.pop(connection,None)
+@app.websocket("/ws/chat")
+async def websocket_chat(websocket:WebSocket):
+    if websocket.headers.get("origin") not in ALLOWED_ORIGINS:
+        await websocket.close(code=1008)
+        return
+    token=websocket.cookies.get("chat_session")
+    try:
+        user_id=await run_in_threadpool(get_ws_user_id,token)
+    except HTTPException:
+        await websocket.close(code=1008)
+        return
+    await websocket.accept()
+    active_connections[websocket]=(user_id,hash_token(token))
+    try:
+        await websocket.send_json({
+            "type":"connected",
+            "user_id":user_id
+        })
+        while True:
+            received=await websocket.receive()
+            if received["type"]=="websocket.disconnect":
+                break
+            try:
+                received_data=json.loads(received.get("text") or "")
+                data=MessageCreate.model_validate(received_data)
+            except (json.JSONDecodeError,ValidationError):
+                await websocket.send_json({
+                    "type":"error",
+                    "detail":"Invalid message data"
+                })
+                continue
+            try:
+                message,participants=await run_in_threadpool(save_message,token,data)
+            except HTTPException as exc:
+                await websocket.send_json({
+                    "type":"error",
+                    "detail":exc.detail
+                })
+                if exc.status_code==401:
+                    await websocket.close(code=1008)
+                    break
+                continue
+            await broadcast_message(participants,message)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        active_connections.pop(websocket,None)
+@app.get("/api/conversations/{conversation_id}/messages")
+def get_messages(conversation_id:int,user:User=Depends(get_current_user),db:Session=Depends(get_db)):
+    get_user_conversation(conversation_id,user.id,db)
+    messages=db.query(Message).filter(
+        Message.conversation_id==conversation_id
+    ).order_by(Message.id.desc()).limit(20).all()
+    return [
+        {
+            "id":message.id,
+            "conversation_id":message.conversation_id,
+            "sender_id":message.sender_id,
+            "content":message.content,
+            "created_at":message.created_at.astimezone(IST).isoformat()
+        }
+        for message in reversed(messages)
+    ]

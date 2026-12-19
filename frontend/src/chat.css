@@ -1,0 +1,30 @@
+.messenger-dashboard.hf-open{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+.hf-open .messenger-body{flex:1;min-height:0;display:flex;overflow:hidden}
+.hf-open .messenger-sidebar{flex:0 0 min(32%,340px);overflow-y:auto;height:auto;min-height:0}
+.hf-open .chat-area{flex:1;min-width:0;min-height:0;display:flex;padding:0;height:auto}
+.hf-chat,.hf-chat *{box-sizing:border-box}
+.hf-chat{display:flex;flex-direction:column;width:100%;height:100%;min-width:0;min-height:0;background:#fffaf7;color:#33261e;text-align:left}
+.hf-person,.hf-compose{display:flex;align-items:center;gap:12px;padding:14px 20px;background:white;flex:none}
+.hf-person{border-bottom:1px solid #eadfd8}
+.hf-person>div:nth-child(3){min-width:0;overflow-wrap:anywhere}
+.hf-person small,.hf-status{display:block;color:#72665d;font-size:13px}
+.hf-status{margin-left:auto}
+.hf-thread{flex:1;min-height:0;overflow-y:auto;padding:16px 20px}
+.hf-thread p{text-align:center;color:#786557}
+.hf-bubble{width:fit-content;max-width:78%;padding:9px 13px;background:#fff;border:1px solid #eadfd8;margin:6px 0;border-radius:15px 15px 15px 3px;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.45}
+.hf-mine{background:#ffe1c9;border-color:#ffdbc0;margin-left:auto;border-radius:15px 15px 3px 15px}
+.hf-bubble time{display:block;text-align:right;color:#70574b;font-size:11px;margin-top:3px}
+.hf-compose{border-top:1px solid #eadfd8;flex-direction:row;margin:0;width:100%}
+.hf-compose input{flex:1;min-width:0;margin:0;padding:12px;border:1px solid #d9cdc6;border-radius:12px;background:white;color:#33261e;font-size:16px}
+.hf-compose button{width:auto;padding:12px 20px;background:#bf470b;color:white;border:0;border-radius:12px;font-weight:600;cursor:pointer;margin:0}
+.hf-compose button:disabled{opacity:.55;cursor:default}
+.hf-error,.hf-chat [role=alert]{color:#a52215;padding:6px 14px;margin:0}
+.hf-chat .hf-back{display:none}
+@media(max-width:700px){
+  .hf-open .messenger-sidebar,.messenger-dashboard:not(.hf-open) .chat-area{display:none}
+  .messenger-dashboard:not(.hf-open) .messenger-sidebar{width:100%;flex:1 1 100%}
+  .hf-open .chat-area{display:flex;width:100%}
+  .hf-chat .hf-back{display:block;color:#a13d09;background:transparent;font-size:24px;border:0;width:auto;margin:0;padding:4px 8px}
+  .hf-person,.hf-compose,.hf-thread{padding:10px;gap:8px}
+  .hf-bubble{max-width:90%}
+}
