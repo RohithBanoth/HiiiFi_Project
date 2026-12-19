@@ -1,0 +1,12 @@
+2026-12-19 22:08:28 IST | INFO | HiiiFi authentication logging started
+2026-12-19 22:08:51 IST | INFO | HiiiFi authentication logging started
+2026-12-19 22:10:03 IST | INFO | Signup started
+2026-12-19 22:10:03 IST | INFO | Account created successfully for username 'varun_123'
+2026-12-19 22:11:18 IST | INFO | Signup started
+2026-12-19 22:11:18 IST | WARNING | Signup failed because the username already exists
+2026-12-19 22:12:01 IST | WARNING | Signin failed | Account not found
+2026-12-19 22:12:18 IST | WARNING | Signin failed | Account not found
+2026-12-19 22:13:06 IST | INFO | Signin attempt | user_id=9
+2026-12-19 22:13:07 IST | WARNING | Signin failed | Invalid password | user_id=9
+2026-12-19 22:13:30 IST | INFO | Signin attempt | user_id=9
+2026-12-19 22:13:30 IST | INFO | Signed in successfully | user_id=9
