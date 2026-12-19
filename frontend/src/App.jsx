@@ -1,5 +1,162 @@
-import { useState, useEffect } from "react";
+import {useState,useEffect,useLayoutEffect,useCallback,useRef} from "react";
 import "./App.css";
+import "./chat.css";
+function useChatSocket(userId,onMessage,onExpired){
+  const socket=useRef(null);
+  const callbacks=useRef({onMessage,onExpired});
+  const [status,setStatus]=useState("Connecting");
+  const [error,setError]=useState("");
+  const [generation,setGeneration]=useState(0);
+  useEffect(()=>{callbacks.current={onMessage,onExpired};});
+  useEffect(()=>{
+    if(!userId)return;
+    let stopped=false,timer,attempts=0;
+    const controller=new AbortController();
+    function connect(){
+      if(stopped)return;
+      setStatus("Connecting");
+      const protocol=location.protocol==="https:"?"wss":"ws";
+      const ws=new WebSocket(protocol+"://"+location.host+"/ws/chat");
+      socket.current=ws;
+      ws.onmessage=event=>{
+        if(stopped)return;
+        let packet;
+        try{packet=JSON.parse(event.data);}
+        catch{setError("Unable to read the server response.");return;}
+        if(packet.type==="connected"){
+          if(packet.user_id!==userId){callbacks.current.onExpired();ws.close();return;}
+          attempts=0;
+          setStatus("Connected");
+          setGeneration(n=>n+1);
+        }else if(packet.type==="message" && packet.data){
+          callbacks.current.onMessage(packet.data);
+        }else if(packet.type==="error"){
+          setError(packet.detail||"Message could not be sent.");
+        }
+      };
+      ws.onclose=async()=>{
+        if(stopped)return;
+        socket.current=null;
+        setStatus("Reconnecting");
+        try{
+          const response=await fetch("/api/me",{cache:"no-store",signal:controller.signal});
+          if(response.status===401 || (response.ok && (await response.json()).id!==userId)){
+            if(!stopped)callbacks.current.onExpired();
+            return;
+          }
+        }catch{ /* Retry when connectivity returns. */ }
+        if(!stopped)timer=setTimeout(connect,Math.min(1000*2**attempts++,15000));
+      };
+    }
+    setError("");
+    connect();
+    return ()=>{
+      stopped=true;
+      controller.abort();
+      clearTimeout(timer);
+      socket.current?.close();
+      socket.current=null;
+    };
+  },[userId]);
+  const send=useCallback((conversation_id,content)=>{
+    const ws=socket.current;
+    if(status!=="Connected" || ws?.readyState!==WebSocket.OPEN)return false;
+    try{
+      ws.send(JSON.stringify({conversation_id,content}));
+      setError("");
+      return true;
+    }catch{
+      setError("Could not send. Check your connection.");
+      return false;
+    }
+  },[status]);
+  return {status,error,generation,send};
+}
+function mergeMessages(current,received){
+  const byId=new Map(current.map(item=>[item.id,item]));
+  for(const item of received)byId.set(item.id,item);
+  return [...byId.values()].sort((a,b)=>a.id-b.id);
+}
+const timestamp=new Intl.DateTimeFormat("en-IN",{
+  timeZone:"Asia/Kolkata",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"
+});
+function ChatPanel({conversation,userId,chat,receiver,onExpired,onBack}){
+  const id=conversation.id;
+  const other=conversation.other_user;
+  const [messages,setMessages]=useState([]);
+  const [draft,setDraft]=useState("");
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const [retry,setRetry]=useState(0);
+  const list=useRef(null);
+  useLayoutEffect(()=>{
+    receiver.current=message=>{
+      if(message.conversation_id===id)setMessages(old=>mergeMessages(old,[message]));
+    };
+    return ()=>{receiver.current=null;};
+  },[receiver,id]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    async function loadHistory(){
+      setLoading(true);
+      setError("");
+      try{
+        const response=await fetch(`/api/conversations/${id}/messages`,{
+          signal:controller.signal,cache:"no-store"
+        });
+        if(controller.signal.aborted)return;
+        if(response.status===401){onExpired();return;}
+        if(!response.ok)throw new Error();
+        const history=await response.json();
+        if(!Array.isArray(history))throw new Error();
+        if(!controller.signal.aborted)setMessages(old=>mergeMessages(old,history));
+      }catch{
+        if(!controller.signal.aborted)setError("Could not load previous messages.");
+      }finally{
+        if(!controller.signal.aborted)setLoading(false);
+      }
+    }
+    loadHistory();
+    return ()=>controller.abort();
+  },[id,chat.generation,retry,onExpired]);
+  useLayoutEffect(()=>{
+    list.current.scrollTop=list.current.scrollHeight;
+  },[messages]);
+  function handleSend(event){
+    event.preventDefault();
+    const content=draft.trim();
+    if(content && chat.send(id,content))setDraft("");
+  }
+  return (
+    <section className="hf-chat" aria-label={"Chat with "+other.name}>
+      <header className="hf-person">
+        <button type="button" className="hf-back" onClick={onBack} aria-label="Back to conversations">←</button>
+        <div className="user-avatar">{other.name.charAt(0).toUpperCase()}</div>
+        <div><strong>{other.name}</strong><small>@{other.username}</small></div>
+        <span className="hf-status" role="status">{chat.status}</span>
+      </header>
+      {error && <p role="alert">{error} <button onClick={()=>setRetry(n=>n+1)}>Retry</button></p>}
+      <div className="hf-thread" ref={list} role="log" aria-label="Messages">
+        {loading && <p>Loading messages…</p>}
+        {!loading && !error && !messages.length && <p>No messages yet</p>}
+        {messages.map(message=>(
+          <div key={message.id} data-message-id={message.id}
+            className={message.sender_id===userId?"hf-bubble hf-mine":"hf-bubble"}>
+            <span>{message.content}</span>
+            <time dateTime={message.created_at}>{timestamp.format(new Date(message.created_at))} IST</time>
+          </div>
+        ))}
+      </div>
+      {chat.error && <div role="alert" className="hf-error">{chat.error}</div>}
+      <form className="hf-compose" onSubmit={handleSend}>
+        <input aria-label="Message" placeholder="Type a message" value={draft} maxLength={2000}
+          onChange={event=>setDraft(event.target.value)} autoComplete="off"/>
+        <button type="submit" disabled={!draft.trim() || chat.status!=="Connected"}>Send</button>
+      </form>
+    </section>
+  );
+}
+
 
 async function getCurrentUser(signal) {
   const response = await fetch("/api/me", {
@@ -29,7 +186,24 @@ function App() {
   const [conversationError,setConversationError]=useState(null);
   const [conversationLoading,setConversationLoading]=useState(false);
   const [creatingConversation,setCreatingConversation]=useState(false);
-    useEffect(() => {
+  const receiver=useRef(null);
+  const [refreshList,setRefreshList]=useState(0);
+  const expireSession=useCallback(()=>{
+    setCurrentUser(null);
+    setSelectedConversation(null);
+    setSearchUsername("");
+    setUsername("");
+    setMode("signin");
+    setSignupResult({success:false,message:"Session ended. Please sign in again."});
+  },[]);
+  function receiveMessage(message){
+    receiver.current?.(message);
+    if(!conversations.some(item=>item.id===message.conversation_id)){
+      setRefreshList(n=>n+1);
+    }
+  }
+  const chat=useChatSocket(currentUser?.id,receiveMessage,expireSession);
+  useEffect(() => {
     const controller = new AbortController();
     async function checkSession() {
       try {
@@ -157,7 +331,7 @@ function App() {
   }
   loadConversations();
   return ()=>controller.abort();
-  },[currentUser]);
+  },[currentUser,refreshList]);
   async function handleSubmit(event) {
     event.preventDefault();
     if (submitting) return;
@@ -281,7 +455,7 @@ async function handleCreateConversation(otherUserId){
 
   if (currentUser) {
     return (
-      <div className="messenger-dashboard">
+      <div className={selectedConversation?"messenger-dashboard hf-open":"messenger-dashboard"}>
         <header className="messenger-header">
           <h1>◉ HiiiFi Messenger</h1>
           <div className="header-profile">
@@ -348,16 +522,9 @@ async function handleCreateConversation(otherUserId){
           </aside>
           <main className="chat-area">
             {selectedConversation?(
-              <div className="conversation-window">
-                <div className="conversation-header">
-                  <div className="user-avatar">{selectedConversation.other_user.name.charAt(0).toUpperCase()}</div>
-                  <div>
-                    <h3>{selectedConversation.other_user.name}</h3>
-                    <p>@{selectedConversation.other_user.username}</p>
-                  </div>
-                </div>
-                <div className="empty-messages">No messages yet</div>
-              </div>
+              <ChatPanel key={selectedConversation.id} conversation={selectedConversation}
+                chat={chat} userId={currentUser.id} receiver={receiver}
+                onExpired={expireSession} onBack={()=>setSelectedConversation(null)}/>
             ):(
               <div className="chat-welcome">
                 <div className="chat-logo">◉</div>
