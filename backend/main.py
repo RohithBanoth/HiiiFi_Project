@@ -1,5 +1,31 @@
 import json
+import logging
+from pathlib import Path
 from datetime import datetime,timedelta,timezone
+IST=timezone(timedelta(hours=5,minutes=30))
+# Start logging before the project imports so the path is visible even if the database fails.
+log_path=Path(__file__).resolve().parent/"logs"/"auth.log"
+class ISTFormatter(logging.Formatter):
+    def formatTime(self,record,datefmt=None):
+        return datetime.fromtimestamp(record.created,IST).strftime("%Y-%m-%d %H:%M:%S IST")
+logger=logging.getLogger("hiiifi.auth.file")
+logger.setLevel(logging.INFO)
+logger.propagate=False
+try:
+    log_path.parent.mkdir(parents=True,exist_ok=True)
+    file_handler=logging.FileHandler(log_path,mode="a",encoding="utf-8")
+except OSError as exc:
+    raise RuntimeError(f"Cannot open HiiiFi log file {log_path}: {exc}") from exc
+# Replace only this logger's handlers if the module is loaded again.
+for previous in logger.handlers[:]:
+    logger.removeHandler(previous)
+    previous.close()
+formatter=ISTFormatter("%(asctime)s | %(levelname)s | %(message)s")
+for handler in (logging.StreamHandler(),file_handler):
+    handler.setFormatter(formatter)
+    logger.addHandler(handler)
+logger.info("HiiiFi authentication logging started")
+print(f"HiiiFi log file: {log_path}",flush=True)
 from fastapi import FastAPI,Depends,HTTPException,Response,Request,WebSocket,WebSocketDisconnect,Query
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -10,7 +36,6 @@ from database import Base,engine,get_db,SessionLocal
 from models import User,UserSession,Conversation,Message
 from schemas import SignupRequest,SigninRequest,ConversationCreate,MessageCreate
 from security import hash_password,verify_password,generate_token,hash_token
-IST = timezone(timedelta(hours=5, minutes=30))
 Base.metadata.create_all(bind=engine)
 app = FastAPI()
 @app.get("/health")
@@ -24,8 +49,10 @@ def check_username(username: str, db: Session = Depends(get_db)):
     return {"available": True, "message": "Username is available"}
 @app.post("/api/signup", status_code=201)
 def signup(data: SignupRequest, db: Session = Depends(get_db)):
+    logger.info("Signup started")
     existing_user = db.query(User).filter(User.username == data.username).first()
     if existing_user:
+        logger.warning("Signup failed because the username already exists")
         raise HTTPException(status_code=409, detail="Username already exists")
     new_user = User(
         name=data.name,
@@ -39,18 +66,24 @@ def signup(data: SignupRequest, db: Session = Depends(get_db)):
         db.commit()
     except IntegrityError:
         db.rollback()
+        logger.warning("Signup rolled back after a database integrity error")
         raise HTTPException(status_code=409, detail="Username already exists")
+    logger.info(f"Account created successfully for username {data.username!r}")
     return {"message": "Account created successfully"}
 @app.post("/api/signin")
 def signin(data: SigninRequest, response: Response, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.username == data.username).first()
     if not user:
+        logger.warning("Signin failed | Account not found")
         raise HTTPException(status_code=401, detail="Invalid username")
+    user_id=user.id
+    logger.info(f"Signin attempt | user_id={user_id}")
     if not verify_password(data.password, user.password_hash):
+        logger.warning(f"Signin failed | Invalid password | user_id={user_id}")
         raise HTTPException(status_code=401, detail="Invalid password")
     token = generate_token()
     new_session = UserSession(
-        user_id=user.id,
+        user_id=user_id,
         token_hash=hash_token(token),
         expires_at=datetime.now(IST) + timedelta(hours=2)
     )
@@ -65,6 +98,7 @@ def signin(data: SigninRequest, response: Response, db: Session = Depends(get_db
         max_age=7200,
         path="/"
     )
+    logger.info(f"Signed in successfully | user_id={user_id}")
     return {"message": "Sign In successful"}
 def authenticate_token(token,db:Session):
     if not token:
