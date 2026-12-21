@@ -1,3 +1,4 @@
+import {Questions,ForgotPassword,RecoverySettings} from "./Recovery";
 import {useState,useEffect,useLayoutEffect,useCallback,useRef} from "react";
 import "./App.css";
 import "./chat.css";
@@ -338,6 +339,7 @@ function App() {
     const form = event.currentTarget;
     const formData = new FormData(form);
     const payload = Object.fromEntries(formData);
+    if(mode==="signup")payload.answers=formData.getAll("answers");
     const endpoint = mode === "signup" ? "/api/signup" : "/api/signin";
     setSignupResult(null);
     setSubmitting(true);
@@ -460,6 +462,7 @@ async function handleCreateConversation(otherUserId){
           <h1>◉ HiiiFi Messenger</h1>
           <div className="header-profile">
             <span>{currentUser.name}</span>
+            <RecoverySettings key={currentUser.id}/>
             <button className="logout-button" onClick={handleLogout} disabled={submitting || creatingConversation}>
               Logout
             </button>
@@ -543,6 +546,13 @@ async function handleCreateConversation(otherUserId){
       <div className="auth-panel">
         <div className="auth-form">
           <h1 className="logo">◉ HiiiFi</h1>
+          {mode==="forgot"?(
+            <ForgotPassword initialUsername={username} onBack={(name,message)=>{
+              setUsername(name);
+              setSignupResult(message?{success:true,message}:null);
+              setMode("signin");
+            }}/>
+          ):<>
           <h2>{mode === "signin" ? "Sign In" : "Sign Up"}</h2>
           <p className="subtitle">
             {mode === "signin"
@@ -576,8 +586,12 @@ async function handleCreateConversation(otherUserId){
                 {availability.message}
               </p>
             )}
-            <label>Password</label>
-            <input type="password" name="password" placeholder="Enter your password" />
+            <label htmlFor="auth-password">Password</label>
+            <input type="password" name="password" id="auth-password" placeholder="Enter your password"
+              autoComplete={mode==="signup"?"new-password":"current-password"} required/>
+            {mode==="signup"?<Questions/>:
+              <button type="button" className="switch-button recovery-link" disabled={submitting}
+                onClick={()=>{setSignupResult(null);setMode("forgot");}}>Forgot password?</button>}
             <button type="submit" className="submit-button" disabled={submitting}>
               {mode === "signin" ? "Sign In" : "Create Account"}
             </button>
@@ -605,6 +619,7 @@ async function handleCreateConversation(otherUserId){
               {mode === "signin" ? "Create Account" : "Sign In"}
             </button>
           </p>
+          </>}
         </div>
       </div>
     </div>

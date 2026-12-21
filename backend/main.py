@@ -33,11 +33,20 @@ from sqlalchemy import or_,case
 from starlette.concurrency import run_in_threadpool
 from pydantic import ValidationError
 from database import Base,engine,get_db,SessionLocal
-from models import User,UserSession,Conversation,Message
+from models import User,UserSession,Conversation,Message,UserRecovery
+from schemas import RecoverySetup,RecoveryCheck,ResetPassword
+from recovery import make_answers_hash,save_answers,check_answers,change_password
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from schemas import SignupRequest,SigninRequest,ConversationCreate,MessageCreate
 from security import hash_password,verify_password,generate_token,hash_token
 Base.metadata.create_all(bind=engine)
 app = FastAPI()
+@app.exception_handler(RequestValidationError)
+async def validation_error(request,exc):
+    # FastAPI's default 422 may echo submitted passwords and answers.
+    errors=[{"loc":e["loc"],"msg":e["msg"],"type":e["type"]} for e in exc.errors()]
+    return JSONResponse(status_code=422,content={"detail":errors})
 @app.get("/health")
 def health():
     return {"status": "Backend is running"}
@@ -63,6 +72,8 @@ def signup(data: SignupRequest, db: Session = Depends(get_db)):
     )
     try:
         db.add(new_user)
+        db.flush()
+        db.add(UserRecovery(user_id=new_user.id,answers_hash=make_answers_hash(data.answers)))
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -72,7 +83,7 @@ def signup(data: SignupRequest, db: Session = Depends(get_db)):
     return {"message": "Account created successfully"}
 @app.post("/api/signin")
 def signin(data: SigninRequest, response: Response, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.username == data.username).first()
+    user = db.query(User).filter(User.username == data.username).with_for_update().first()
     if not user:
         logger.warning("Signin failed | Account not found")
         raise HTTPException(status_code=401, detail="Invalid username")
@@ -263,26 +274,26 @@ async def broadcast_message(participants,message):
     for connection,(user_id,token_hash) in active_connections.items():
         if user_id in participants:
             recipients.append((connection,token_hash))
-        if not recipients:
-            return
-        valid_hashes=await run_in_threadpool(
+    if not recipients:
+        return
+    valid_hashes=await run_in_threadpool(
         get_valid_session_hashes,
         [token_hash for connection,token_hash in recipients]
     )
-        for connection,token_hash in recipients:
-            if connection not in active_connections:
-                continue
-            try:
-                if token_hash not in valid_hashes:
-                    active_connections.pop(connection,None)
-                    await connection.close(code=1008)
-                    continue
-                await connection.send_json({
-                    "type":"message",
-                    "data":message
-                })
-            except (WebSocketDisconnect,RuntimeError,OSError):
+    for connection,token_hash in recipients:
+        if connection not in active_connections:
+            continue
+        try:
+            if token_hash not in valid_hashes:
                 active_connections.pop(connection,None)
+                await connection.close(code=1008)
+                continue
+            await connection.send_json({
+                "type":"message",
+                "data":message
+            })
+        except (WebSocketDisconnect,RuntimeError,OSError):
+            active_connections.pop(connection,None)
 @app.websocket("/ws/chat")
 async def websocket_chat(websocket:WebSocket):
     if websocket.headers.get("origin") not in ALLOWED_ORIGINS:
@@ -346,3 +357,25 @@ def get_messages(conversation_id:int,user:User=Depends(get_current_user),db:Sess
         }
         for message in reversed(messages)
     ]
+@app.post("/api/recovery/setup")
+def setup_recovery(data:RecoverySetup,user:User=Depends(get_current_user),db:Session=Depends(get_db)):
+    save_answers(db,user,data)
+    return {"message":"Security answers saved."}
+@app.post("/api/forgot-password/verify")
+def verify_recovery(data:RecoveryCheck,response:Response,db:Session=Depends(get_db)):
+    response.headers["Cache-Control"]="no-store"
+    return {"reset_token":check_answers(db,data),"expires_in":300}
+@app.post("/api/forgot-password/reset")
+async def reset_password(data:ResetPassword,request:Request,response:Response):
+    revoked=await run_in_threadpool(change_password,data)
+    cookie=request.cookies.get("chat_session")
+    if cookie and hash_token(cookie) in revoked:
+        response.delete_cookie(key="chat_session",path="/")
+    for connection,(_,token_hash) in list(active_connections.items()):
+        if token_hash in revoked:
+            active_connections.pop(connection,None)
+            try:
+                await connection.close(code=1008)
+            except (WebSocketDisconnect,RuntimeError,OSError):
+                pass
+    return {"message":"Password changed. Sign in with your new password."}
