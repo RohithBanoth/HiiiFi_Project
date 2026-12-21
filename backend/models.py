@@ -34,3 +34,9 @@ class Message(Base):
     __table_args__=(
         Index("idx_messages_conversation_id","conversation_id","id"),
     )
+class UserRecovery(Base):
+    __tablename__="user_recovery"
+    user_id=Column(Integer,ForeignKey("users.id",ondelete="CASCADE"),primary_key=True)
+    answers_hash=Column(String(255),nullable=False)
+    reset_token_hash=Column(String(64),nullable=True,unique=True)
+    reset_expires_at=Column(DateTime(timezone=True),nullable=True)
