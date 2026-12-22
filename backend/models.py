@@ -31,6 +31,7 @@ class Message(Base):
     sender_id=Column(Integer,ForeignKey("users.id"),nullable=False)
     content=Column(Text,nullable=False)
     created_at=Column(DateTime(timezone=True),nullable=False)
+    edited_at=Column(DateTime(timezone=True),nullable=True)
     __table_args__=(
         Index("idx_messages_conversation_id","conversation_id","id"),
     )

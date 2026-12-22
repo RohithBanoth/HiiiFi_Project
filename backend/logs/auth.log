@@ -39,3 +39,23 @@
 2026-12-21 19:18:25 IST | INFO | HiiiFi authentication logging started
 2026-12-21 19:30:21 IST | INFO | Signin attempt | user_id=12
 2026-12-21 19:30:21 IST | INFO | Signed in successfully | user_id=12
+2026-12-21 21:03:51 IST | INFO | HiiiFi authentication logging started
+2026-12-21 21:04:13 IST | INFO | HiiiFi authentication logging started
+2026-12-21 21:43:11 IST | INFO | HiiiFi authentication logging started
+2026-12-21 21:44:10 IST | INFO | Signin attempt | user_id=12
+2026-12-21 21:44:10 IST | INFO | Signed in successfully | user_id=12
+2026-12-22 17:56:43 IST | INFO | HiiiFi authentication logging started
+2026-12-22 17:57:10 IST | INFO | Signin attempt | user_id=1
+2026-12-22 17:57:10 IST | INFO | Signed in successfully | user_id=1
+2026-12-22 18:38:58 IST | INFO | Signin attempt | user_id=10
+2026-12-22 18:38:58 IST | WARNING | Signin failed | Invalid password | user_id=10
+2026-12-22 18:39:08 IST | INFO | Signin attempt | user_id=10
+2026-12-22 18:39:08 IST | WARNING | Signin failed | Invalid password | user_id=10
+2026-12-22 18:39:33 IST | INFO | Signin attempt | user_id=8
+2026-12-22 18:39:33 IST | INFO | Signed in successfully | user_id=8
+2026-12-22 18:47:00 IST | INFO | HiiiFi authentication logging started
+2026-12-22 18:51:13 IST | INFO | HiiiFi authentication logging started
+2026-12-22 18:51:34 IST | INFO | HiiiFi authentication logging started
+2026-12-22 18:58:43 IST | INFO | Signin attempt | user_id=1
+2026-12-22 18:58:43 IST | INFO | Signed in successfully | user_id=1
+2026-12-22 19:15:59 IST | INFO | HiiiFi authentication logging started
