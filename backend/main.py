@@ -26,7 +26,7 @@ for handler in (logging.StreamHandler(),file_handler):
     logger.addHandler(handler)
 logger.info("HiiiFi authentication logging started")
 print(f"HiiiFi log file: {log_path}",flush=True)
-from fastapi import FastAPI,Depends,HTTPException,Response,Request,WebSocket,WebSocketDisconnect,Query
+from fastapi import BackgroundTasks,FastAPI,Depends,HTTPException,Response,Request,WebSocket,WebSocketDisconnect,Query
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import or_,case
@@ -38,7 +38,7 @@ from schemas import RecoverySetup,RecoveryCheck,ResetPassword
 from recovery import make_answers_hash,save_answers,check_answers,change_password
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from schemas import SignupRequest,SigninRequest,ConversationCreate,MessageCreate
+from schemas import SignupRequest,SigninRequest,ConversationCreate,MessageCreate,MessageEdit
 from security import hash_password,verify_password,generate_token,hash_token
 Base.metadata.create_all(bind=engine)
 app = FastAPI()
@@ -228,7 +228,8 @@ def create_conversation(data:ConversationCreate,user:User=Depends(get_current_us
 active_connections={}
 ALLOWED_ORIGINS={
     "http://localhost:5173",
-    "http://127.0.0.1:5173"
+    "http://127.0.0.1:5173",
+    "http://192.168.31.245:5173"
 }
 def get_user_conversation(conversation_id,user_id,db):
     conversation=db.query(Conversation).filter(
@@ -241,6 +242,15 @@ def get_user_conversation(conversation_id,user_id,db):
     if not conversation:
         raise HTTPException(status_code=404,detail="Conversation not found")
     return conversation
+def message_data(message):
+    return {
+        "id":message.id,
+        "conversation_id":message.conversation_id,
+        "sender_id":message.sender_id,
+        "content":message.content,
+        "created_at":message.created_at.astimezone(IST).isoformat(),
+        "edited_at":message.edited_at.astimezone(IST).isoformat(timespec="microseconds") if message.edited_at else None
+    }
 def save_message(token,data:MessageCreate):
     with SessionLocal() as db:
         user=authenticate_token(token,db)
@@ -255,13 +265,7 @@ def save_message(token,data:MessageCreate):
         db.add(message)
         db.commit()
         db.refresh(message)
-        return {
-            "id":message.id,
-            "conversation_id":message.conversation_id,
-            "sender_id":message.sender_id,
-            "content":message.content,
-            "created_at":message.created_at.astimezone(IST).isoformat()
-        },participants
+        return message_data(message),participants
 def get_valid_session_hashes(token_hashes):
     with SessionLocal() as db:
         sessions=db.query(UserSession.token_hash).filter(
@@ -269,7 +273,7 @@ def get_valid_session_hashes(token_hashes):
             UserSession.expires_at>datetime.now(IST)
         ).all()
         return {session.token_hash for session in sessions}
-async def broadcast_message(participants,message):
+async def broadcast_message(participants,message,event_type="message"):
     recipients=[]
     for connection,(user_id,token_hash) in active_connections.items():
         if user_id in participants:
@@ -289,7 +293,7 @@ async def broadcast_message(participants,message):
                 await connection.close(code=1008)
                 continue
             await connection.send_json({
-                "type":"message",
+                "type":event_type,
                 "data":message
             })
         except (WebSocketDisconnect,RuntimeError,OSError):
@@ -347,16 +351,25 @@ def get_messages(conversation_id:int,user:User=Depends(get_current_user),db:Sess
     messages=db.query(Message).filter(
         Message.conversation_id==conversation_id
     ).order_by(Message.id.desc()).limit(20).all()
-    return [
-        {
-            "id":message.id,
-            "conversation_id":message.conversation_id,
-            "sender_id":message.sender_id,
-            "content":message.content,
-            "created_at":message.created_at.astimezone(IST).isoformat()
-        }
-        for message in reversed(messages)
-    ]
+    return [message_data(message) for message in reversed(messages)]
+@app.patch("/api/messages/{message_id}")
+def edit_message(message_id:int,data:MessageEdit,tasks:BackgroundTasks,user:User=Depends(get_current_user),db:Session=Depends(get_db)):
+    message=db.query(Message).filter(
+        Message.id==message_id,
+        Message.sender_id==user.id
+    ).with_for_update().first()
+    if not message:
+        raise HTTPException(status_code=404,detail="Message not found or not yours")
+    conversation=get_user_conversation(message.conversation_id,user.id,db)
+    if message.content==data.content:
+        return message_data(message)
+    participants=(conversation.user1_id,conversation.user2_id)
+    message.content=data.content
+    message.edited_at=datetime.now(IST)
+    updated=message_data(message)
+    db.commit()
+    tasks.add_task(broadcast_message,participants,updated,"message_edited")
+    return updated
 @app.post("/api/recovery/setup")
 def setup_recovery(data:RecoverySetup,user:User=Depends(get_current_user),db:Session=Depends(get_db)):
     save_answers(db,user,data)

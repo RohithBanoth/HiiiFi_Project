@@ -29,7 +29,7 @@ function useChatSocket(userId,onMessage,onExpired){
           attempts=0;
           setStatus("Connected");
           setGeneration(n=>n+1);
-        }else if(packet.type==="message" && packet.data){
+        }else if((packet.type==="message" || packet.type==="message_edited") && packet.data){
           callbacks.current.onMessage(packet.data);
         }else if(packet.type==="error"){
           setError(packet.detail||"Message could not be sent.");
@@ -75,7 +75,12 @@ function useChatSocket(userId,onMessage,onExpired){
 }
 function mergeMessages(current,received){
   const byId=new Map(current.map(item=>[item.id,item]));
-  for(const item of received)byId.set(item.id,item);
+  for(const item of received){
+    const saved=byId.get(item.id);
+    // Edit times use IST with fixed precision so a delayed history response cannot undo a live edit.
+    if(saved?.edited_at && (!item.edited_at || saved.edited_at>item.edited_at))continue;
+    byId.set(item.id,item);
+  }
   return [...byId.values()].sort((a,b)=>a.id-b.id);
 }
 const timestamp=new Intl.DateTimeFormat("en-IN",{
@@ -86,13 +91,21 @@ function ChatPanel({conversation,userId,chat,receiver,onExpired,onBack}){
   const other=conversation.other_user;
   const [messages,setMessages]=useState([]);
   const [draft,setDraft]=useState("");
+  const [editId,setEditId]=useState(null);
+  const [editText,setEditText]=useState("");
+  const [editError,setEditError]=useState("");
+  const [saving,setSaving]=useState(false);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const [retry,setRetry]=useState(0);
   const list=useRef(null);
   useLayoutEffect(()=>{
     receiver.current=message=>{
-      if(message.conversation_id===id)setMessages(old=>mergeMessages(old,[message]));
+      if(message.conversation_id!==id)return;
+      setMessages(old=>{
+        if(message.edited_at && old.length>=20 && message.id<old[0].id)return old;
+        return mergeMessages(old,[message]);
+      });
     };
     return ()=>{receiver.current=null;};
   },[receiver,id]);
@@ -120,9 +133,41 @@ function ChatPanel({conversation,userId,chat,receiver,onExpired,onBack}){
     loadHistory();
     return ()=>controller.abort();
   },[id,chat.generation,retry,onExpired]);
+  const lastMessageId=messages.at(-1)?.id;
   useLayoutEffect(()=>{
     list.current.scrollTop=list.current.scrollHeight;
-  },[messages]);
+  },[lastMessageId]);
+  function startEdit(message){
+    setEditId(message.id);
+    setEditText(message.content);
+    setEditError("");
+  }
+  async function saveEdit(event){
+    event.preventDefault();
+    const content=editText.trim();
+    if(saving || !content || messages.find(item=>item.id===editId)?.content===content)return;
+    setSaving(true);
+    setEditError("");
+    try{
+      const response=await fetch(`/api/messages/${editId}`,{
+        method:"PATCH",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({content})
+      });
+      if(response.status===401){onExpired();return;}
+      if(!response.ok){
+        setEditError(response.status===404?"You can only edit your own messages.":"Could not save your edit. Try again.");
+        return;
+      }
+      const updated=await response.json();
+      setMessages(old=>mergeMessages(old,[updated]));
+      setEditId(null);
+    }catch{
+      setEditError("Could not save your edit. Check your connection.");
+    }finally{
+      setSaving(false);
+    }
+  }
   function handleSend(event){
     event.preventDefault();
     const content=draft.trim();
@@ -143,8 +188,36 @@ function ChatPanel({conversation,userId,chat,receiver,onExpired,onBack}){
         {messages.map(message=>(
           <div key={message.id} data-message-id={message.id}
             className={message.sender_id===userId?"hf-bubble hf-mine":"hf-bubble"}>
-            <span>{message.content}</span>
-            <time dateTime={message.created_at}>{timestamp.format(new Date(message.created_at))} IST</time>
+            {editId===message.id?(
+              <form className="hf-edit-form" onSubmit={saveEdit}>
+                <textarea aria-label="Edit message" autoFocus value={editText} rows={3} maxLength={2000}
+                  disabled={saving} onChange={event=>setEditText(event.target.value)}
+                  onKeyDown={event=>{
+                    if(event.nativeEvent.isComposing)return;
+                    if(event.key==="Escape")setEditId(null);
+                    if(event.key==="Enter" && !event.shiftKey){
+                      event.preventDefault();
+                      event.currentTarget.form.requestSubmit();
+                    }
+                  }}/>
+                {editError&&<div role="alert">{editError}</div>}
+                <div className="hf-edit-actions">
+                  <button type="button" disabled={saving} onClick={()=>setEditId(null)}>Cancel</button>
+                  <button type="submit" disabled={saving || !editText.trim() || editText.trim()===message.content}>
+                    {saving?"Saving…":"Save"}
+                  </button>
+                </div>
+              </form>
+            ):<>
+              <span>{message.content}</span>
+              <div className="hf-meta">
+                {message.edited_at&&<time dateTime={message.edited_at}
+                  title={timestamp.format(new Date(message.edited_at))+" IST"}>Edited</time>}
+                <time dateTime={message.created_at}>{timestamp.format(new Date(message.created_at))} IST</time>
+                {message.sender_id===userId&&<button type="button" disabled={editId!==null}
+                  onClick={()=>startEdit(message)}>Edit</button>}
+              </div>
+            </>}
           </div>
         ))}
       </div>
@@ -338,8 +411,9 @@ function App() {
     if (submitting) return;
     const form = event.currentTarget;
     const formData = new FormData(form);
-    const payload = Object.fromEntries(formData);
-    if(mode==="signup")payload.answers=formData.getAll("answers");
+    const payload=mode==="signin"
+      ?{username:formData.get("username"),password:formData.get("password")}
+      :{...Object.fromEntries(formData),answers:formData.getAll("answers")};
     const endpoint = mode === "signup" ? "/api/signup" : "/api/signin";
     setSignupResult(null);
     setSubmitting(true);
@@ -362,10 +436,15 @@ function App() {
           }
           setCurrentUser(user);
         }
-        setSignupResult({ success: true, message: data.message });
         form.reset();
-        setUsername("");
         setAvailability(null);
+        if(mode==="signup"){
+          setUsername(payload.username);
+          setMode("signin");
+          setSignupResult({success:true,message:"Account created successfully. Sign in to continue."});
+        }else{
+          setUsername("");
+        }
       } else {
         const message = Array.isArray(data.detail)
           ? data.detail.map(item => item.msg).join(", ")
@@ -570,9 +649,13 @@ async function handleCreateConversation(otherUserId){
                 <input type="text" name="country" placeholder="Enter your country" />
               </>
             )}
-            <label>Username</label>
+            <label htmlFor="auth-username">Username</label>
             <input
               type="text"
+              id="auth-username"
+              autoComplete="username"
+              required
+              maxLength={50}
               name="username"
               placeholder="Enter your username"
               value={username}
@@ -588,7 +671,8 @@ async function handleCreateConversation(otherUserId){
             )}
             <label htmlFor="auth-password">Password</label>
             <input type="password" name="password" id="auth-password" placeholder="Enter your password"
-              autoComplete={mode==="signup"?"new-password":"current-password"} required/>
+              autoComplete={mode==="signup"?"new-password":"current-password"} required maxLength={128}
+              autoFocus={mode==="signin" && Boolean(signupResult?.success)}/>
             {mode==="signup"?<Questions/>:
               <button type="button" className="switch-button recovery-link" disabled={submitting}
                 onClick={()=>{setSignupResult(null);setMode("forgot");}}>Forgot password?</button>}
@@ -596,7 +680,7 @@ async function handleCreateConversation(otherUserId){
               {mode === "signin" ? "Sign In" : "Create Account"}
             </button>
             {signupResult && (
-              <p style={{ color: signupResult.success ? "green" : "red" }}>
+              <p role={signupResult.success?"status":"alert"} style={{ color: signupResult.success ? "green" : "red" }}>
                 {signupResult.message}
               </p>
             )}

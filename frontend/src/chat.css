@@ -28,3 +28,15 @@
   .hf-person,.hf-compose,.hf-thread{padding:10px;gap:8px}
   .hf-bubble{max-width:90%}
 }
+
+.hf-meta,.hf-edit-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin-top:4px;white-space:normal}
+.hf-meta time{margin:0}
+.hf-meta button,.hf-edit-actions button{font-weight:600;color:#8a3106;border:none;background:transparent;cursor:pointer;border-radius:7px;padding:4px 6px}
+.hf-meta button{font-size:13px}
+.hf-meta button:hover,.hf-edit-actions button:hover{background:#ffcfaa}
+.hf-edit-form{width:min(340px,62vw);max-width:100%;white-space:normal}
+.hf-edit-form textarea{display:block;resize:vertical;font:inherit;line-height:1.45;width:100%;color:inherit;border-radius:9px;border:1px solid #cc936a;padding:9px;background:white}
+.hf-edit-form textarea:focus{outline:2px solid #ae450f}
+.hf-edit-actions button{padding:8px 13px;font-size:14px}
+.hf-edit-actions button[type=submit]{background:#a73a07;color:white}
+.hf-edit-actions button:disabled,.hf-meta button:disabled{opacity:.55;cursor:default}
